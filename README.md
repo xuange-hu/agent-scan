@@ -2,6 +2,8 @@
 
 # 🛡️ agent-scan
 
+[中文说明 / Chinese README](README_CN.md)
+
 **`npm audit` for the AI agent ecosystem.**
 
 Static security scanner + live MCP probe for **MCP servers · Agent Skills · AGENTS.md / rule files · agent tool code**.
