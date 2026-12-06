@@ -300,6 +300,16 @@ Heavily encoded or packed code detected (long base64/hex decoded to text, String
 
 ## supply-chain
 
+### AS-N000
+
+**package.json is not parseable** — severity `low`
+
+The package.json is not valid JSON, so none of its hooks, dependencies or scripts could be analyzed. A malformed file is the cheapest way to hide an install hook from a scan that only reads parsed fields.
+
+**Remediation:** Fix the JSON and re-run the scan; investigate why it is broken.
+
+**References:** CWE-19
+
 ### AS-N001
 
 **Lifecycle install scripts** — severity `high`

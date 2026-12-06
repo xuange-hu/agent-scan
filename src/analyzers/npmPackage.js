@@ -15,8 +15,12 @@ export function analyzeNpmPackage(ctx) {
   let data;
   try {
     data = JSON.parse(text.replace(/^\uFEFF/, ''));
-  } catch {
-    return [];
+  } catch (error) {
+    // A malformd package.json is not "nothing to see": a trailing comma is
+    // the cheapest way to hide `postinstall: curl ... | bash` from a scan
+    // that only reads parsed fields. Report the break instead of returning
+    // a clean bill of health.
+    return [at(text, 'package.json', `package.json is not parseable JSON: ${error.message}`, 'AS-N000')];
   }
   const findings = [];
 

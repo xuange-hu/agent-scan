@@ -17,7 +17,7 @@ Detects prompt injection, hidden instructions, data exfiltration, tool poisoning
 [![npm version](https://img.shields.io/npm/v/@yoshine2007/agent-scan?color=blue)](https://www.npmjs.com/package/@yoshine2007/agent-scan)
 [![npm downloads](https://img.shields.io/npm/dm/@yoshine2007/agent-scan?color=informational)](https://www.npmjs.com/package/@yoshine2007/agent-scan)
 [![deps](https://img.shields.io/badge/dependencies-0-blue)](package.json)
-[![rules](https://img.shields.io/badge/rules-37-red)](docs/rules.md)
+[![rules](https://img.shields.io/badge/rules-38-red)](docs/rules.md)
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
@@ -74,7 +74,7 @@ agent-scan ~/.claude              # audit everything your agent can see
 agent-scan SKILL.md --format md   # one file, markdown output
 agent-scan --sarif -o out.sarif   # for GitHub code scanning
 agent-scan --fail-on high         # CI gate: exit 1 on high+ findings
-agent-scan --rules                # print the 37-rule catalog
+agent-scan --rules                # print the 38-rule catalog
 agent-scan probe npx -y some-mcp-server   # ⚡ live tool-poisoning probe (see below)
 ```
 

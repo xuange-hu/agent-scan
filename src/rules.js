@@ -187,6 +187,15 @@ export const RULES = {
     remediation: 'Refuse the dependency until the payload is decoded and reviewed.',
     references: ['CWE-94'],
   },
+  'AS-N000': {
+    title: 'package.json is not parseable',
+    severity: 'low',
+    category: 'supply-chain',
+    description:
+      'The package.json is not valid JSON, so none of its hooks, dependencies or scripts could be analyzed. A malformed file is the cheapest way to hide an install hook from a scan that only reads parsed fields.',
+    remediation: 'Fix the JSON and re-run the scan; investigate why it is broken.',
+    references: ['CWE-19'],
+  },
   'AS-N001': {
     title: 'Lifecycle install scripts',
     severity: 'high',
