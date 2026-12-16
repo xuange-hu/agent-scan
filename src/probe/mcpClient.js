@@ -18,7 +18,7 @@ class ProbeError extends Error {}
 // through cmd.exe with the original args appended. Follow-up (not covered
 // here): on timeout, tree-kill the cmd.exe process group (SIGKILL only
 // reaches the shim, not the node server it started).
-function winLaunch(command, args) {
+export function winLaunch(command, args) {
   if (process.platform !== 'win32') return [command, args];
   try {
     const out = execFileSync('where', [command], { windowsHide: true, encoding: 'utf8' });

@@ -185,7 +185,7 @@ export function analyzeMcpConfig(ctx) {
 // threw, and analyzeMcpConfig silently returned [] — the whole config (live
 // secrets included) scanned as clean. Positions stay unaffected: findings
 // locate text in the ORIGINAL file via keyIndex(text, …).
-function stripJsonc(text) {
+export function stripJsonc(text) {
   let out = '';
   let i = 0;
   while (i < text.length) {
