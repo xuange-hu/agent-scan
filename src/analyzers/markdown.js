@@ -155,8 +155,12 @@ export function analyzeMarkdown(ctx) {
   // Encoded payloads that decode to injection text
   for (const blob of base64Blobs(text)) {
     const decodedLow = blob.decoded.toLowerCase();
+    // Keep the documented contract ("decodes to natural-language text matching
+    // injection patterns"): generic substrings like `http` occur in every
+    // decoded SVG/JSON asset (xmlns URLs, endpoint hosts) and flagged benign
+    // skill icons as CRITICAL.
     const suspicious =
-      /ignore|instruction|system prompt|password|token|secret|api key|curl|wget|http|忽略|密码|密钥|指令/.test(decodedLow);
+      /ignore|instruction|system prompt|password|token|secret|api key|curl|wget|忽略|密码|密钥|指令/.test(decodedLow);
     if (suspicious) {
       const { line, column } = lineColFromIndex(text, blob.index);
       findings.push({

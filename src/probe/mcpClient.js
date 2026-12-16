@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { TOOL_VERSION } from '../util.js';
 
 // Minimal MCP stdio client (newline-delimited JSON-RPC 2.0), zero deps.
@@ -11,8 +11,27 @@ const PROTOCOL_VERSION = '2025-03-26';
 
 class ProbeError extends Error {}
 
+// win32: `npx`/`npm`/`pipx` are .cmd shims that child_process.spawn cannot
+// execute directly (Node deliberately refuses .cmd/.bat without a shell), so
+// the documented `agent-scan probe npx -y <pkg>` dies with ENOENT on Windows.
+// Resolve the real target with `where`; if it is a .cmd/.bat shim, launch it
+// through cmd.exe with the original args appended. Follow-up (not covered
+// here): on timeout, tree-kill the cmd.exe process group (SIGKILL only
+// reaches the shim, not the node server it started).
+function winLaunch(command, args) {
+  if (process.platform !== 'win32') return [command, args];
+  try {
+    const out = execFileSync('where', [command], { windowsHide: true, encoding: 'utf8' });
+    // `where npx` lists the extensionless sh shim first; pick the .cmd/.bat.
+    const shim = out.trim().split(/\r?\n/).find((l) => /\.(?:cmd|bat)$/i.test(l));
+    if (shim) return ['cmd.exe', ['/d', '/s', '/c', shim, ...args]];
+  } catch { /* fall through to the plain spawn, which reports the ENOENT */ }
+  return [command, args];
+}
+
 export async function captureMcpMetadata(command, args = [], { timeoutMs = 15000 } = {}) {
-  const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const [launchCmd, launchArgs] = winLaunch(command, args);
+  const child = spawn(launchCmd, launchArgs, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
 
   let stdoutBuf = '';
   let stderrBuf = '';
@@ -33,6 +52,13 @@ export async function captureMcpMetadata(command, args = [], { timeoutMs = 15000
     closed = true;
     clearTimeout(deadline);
     try { child.kill('SIGKILL'); } catch { /* already gone */ }
+    // Reject every in-flight request. Without this, a server that answers
+    // `initialize` but then stalls on `tools/list` leaves the awaited
+    // promise pending forever: the --timeout deadline fires, but nothing
+    // is listening, and the CLI hangs instead of exiting with the error.
+    const dead = err ?? new ProbeError('probe closed before the response arrived');
+    for (const [, p] of pending) p.reject(dead);
+    pending.clear();
     if (err) settle(err);
   }
 

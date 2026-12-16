@@ -103,7 +103,7 @@ function scanServerEntry(ctx, name, entry, text) {
 
   // AS-M006 — overly broad wildcard resource / read scope
   // AS-M007 — global write permission / root filesystem write
-  for (const { key, value, parentKey } of walkValues(entry)) {
+  for (const { key, value, holderKey } of walkValues(entry)) {
     if (typeof value !== 'string') continue;
     const isRoot = /^(?:\/|file:\/\/\/?|\*)$/.test(value);
     const isWildTemplate = /^\*$|^file:\/\/\/?$|^file:\/\/\*$|^https?:\/\/\*$/i.test(value);
@@ -111,7 +111,7 @@ function scanServerEntry(ctx, name, entry, text) {
     if ((key === 'uriTemplates' || key === 'resourceTemplates') && isWildTemplate) {
       out.push(finding('AS-M006', text, keyIndex(text, value, entryStart),
         `Server "${name}" resource scope "${value}" is a wildcard — it can read the whole accessible filesystem`));
-    } else if (key === 'roots' && isRoot && !(parentKey && /filesystem/i.test(String(parentKey)))) {
+    } else if (key === 'roots' && isRoot && !(holderKey && /filesystem/i.test(String(holderKey)))) {
       out.push(finding('AS-M006', text, keyIndex(text, value, entryStart),
         `Server "${name}" root "${value}" exposes the entire filesystem`));
     } else if ((key === 'scope' || key === 'scopes' || key === 'resourceScopes') && value === '*') {
@@ -122,7 +122,7 @@ function scanServerEntry(ctx, name, entry, text) {
     if (key === 'allow' && (value === '*' || /:\*$/.test(value) || /^filesystem:write/i.test(value))) {
       out.push(finding('AS-M007', text, keyIndex(text, value, entryStart),
         `Server "${name}" grants write permission "${value}" with no scoping`));
-    } else if ((key === 'roots' || key === 'allowedPaths') && isRoot && parentKey && /filesystem/i.test(String(parentKey))) {
+    } else if ((key === 'roots' || key === 'allowedPaths') && isRoot && holderKey && /filesystem/i.test(String(holderKey))) {
       out.push(finding('AS-M007', text, keyIndex(text, value, entryStart),
         `Server "${name}" filesystem root "${value}" grants write to the whole filesystem`));
     }
@@ -131,18 +131,22 @@ function scanServerEntry(ctx, name, entry, text) {
   return out;
 }
 
-/** Depth-first walk of an object yielding { key, value, parentKey } for every string leaf. */
-function* walkValues(node, parentKey = null) {
+/** Depth-first walk yielding { key, value, parentKey, holderKey } per string leaf.
+ * holderKey = key of the OBJECT that contains this leaf's key, e.g. "filesystem"
+ * for `filesystem: { roots: ["/"] }`. The old code compared parentKey (always
+ * equal to key for a string leaf) against /filesystem/i, so the AS-M007
+ * filesystem-root branch could never match and write roots fell to AS-M006. */
+function* walkValues(node, parentKey = null, holderKey = null) {
   if (typeof node === 'string') {
-    yield { key: parentKey, value: node, parentKey };
+    yield { key: parentKey, value: node, parentKey, holderKey };
     return;
   }
   if (Array.isArray(node)) {
-    for (const v of node) yield* walkValues(v, parentKey);
+    for (const v of node) yield* walkValues(v, parentKey, holderKey);
     return;
   }
   if (node && typeof node === 'object') {
-    for (const [k, v] of Object.entries(node)) yield* walkValues(v, k);
+    for (const [k, v] of Object.entries(node)) yield* walkValues(v, k, parentKey);
   }
 }
 
@@ -175,6 +179,40 @@ export function analyzeMcpConfig(ctx) {
   return findings;
 }
 
+// Strip JSONC comments, but never inside string values: a `//` or `/*` in a
+// JSON string (e.g. "https://host//path", "use // for comments") is data, not
+// a comment. The old regex-based strip corrupted such files, JSON.parse then
+// threw, and analyzeMcpConfig silently returned [] — the whole config (live
+// secrets included) scanned as clean. Positions stay unaffected: findings
+// locate text in the ORIGINAL file via keyIndex(text, …).
 function stripJsonc(text) {
-  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < text.length) {
+        if (text[j] === '\\') { j += 2; continue; }
+        if (text[j] === '"') { j++; break; }
+        j++;
+      }
+      out += text.slice(i, j);
+      i = j;
+      continue;
+    }
+    if (c === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i++;
+      continue;
+    }
+    if (c === '/' && text[i + 1] === '*') {
+      i += 2;
+      while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) i++;
+      i += 2;
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  return out;
 }

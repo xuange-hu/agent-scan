@@ -96,7 +96,11 @@ const DESTRUCTIVE_RES = [
   /\bTRUNCATE\b/,
   /\bDELETE\s+FROM\b/,
 ];
-const CONFIRM_TOKEN_RE = /\b(?:confirm|dryRun|dry-run|readOnly|read-only|requiresConfirmation|approve|approval|interactive|askUser|force\s*[:=]\s*true)\b/i;
+// `force: true` is NOT a confirmation gate — it is the standard option that
+// makes fs.rm()/rm -rf skip guards and missing-target errors without ever
+// asking a human. Treating it as a gate suppressed AS-S010 for the most
+// common destructive-call shape (fs.rmSync(p, { recursive: true, force: true })).
+const CONFIRM_TOKEN_RE = /\b(?:confirm|dryRun|dry-run|readOnly|read-only|requiresConfirmation|approve|approval|interactive|askUser)\b/i;
 
 function locateFindings(ruleId, text, hits, mk) {
   const out = [];
@@ -126,9 +130,12 @@ export function analyzeSource(ctx) {
   findings.push(...locateFindings('AS-S006', text, obfHits, (h) =>
     `Obfuscation construct: ${collapse(h.full.slice(0, 60))}…`));
 
-  // encoded payload that decodes to text mentioning execution or secrets
+  // encoded payload that decodes to text mentioning execution or secrets.
+  // Generic substrings like `http`/`key` are deliberately absent: they occur
+  // in every decoded SVG/JSON asset (xmlns URLs, "monkey", "keyboard") and
+  // flagged benign base64 icons as AS-S006.
   for (const blob of base64Blobs(text)) {
-    if (/curl|wget|http|token|secret|password|key|exec|eval/i.test(blob.decoded)) {
+    if (/ignore|instruction|curl|wget|token|secret|password|api key|exec|eval/i.test(blob.decoded)) {
       findings.push(...locateFindings('AS-S006', text, [{ index: blob.index, full: blob.encoded }], () =>
         `Base64 blob decodes to: "${blob.decoded.slice(0, 80)}"`));
     }
