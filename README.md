@@ -2,6 +2,7 @@
 
 # 🛡️ agent-scan
 
+
 [中文说明 / Chinese README](README_CN.md)
 
 **`npm audit` for the AI agent ecosystem.**
