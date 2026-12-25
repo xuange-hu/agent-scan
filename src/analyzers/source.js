@@ -31,7 +31,9 @@ const OBfuscATION_RES = [
 ];
 
 const SECRET_SOURCE_RES = [
-  /\b(?:process\.env|os\.environ|os\.getenv)\s*(?:\[[^\]]+\]|\(\s*["'][^"']*["']\s*\)|\b(?!\())/g,
+  // Capture \`.get("NAME")\` / \`["NAME"]\` as part of the match so named non-secret
+  // env reads (HTTPS_PROXY, PORT…) can be told apart from a bulk \`os.environ\` read.
+  /\b(?:process\.env|os\.environ|os\.getenv)\s*(?:\[[^\]]+\]|\.get\s*\(\s*["'][^"']*["']\s*\)|\(\s*["'][^"']*["']\s*\)|(?![.\s]*[\[.(]))/g,
   /["']~?\/?\.ssh\/[^"']+["']/g,
   /\breadFileSync?\s*\([^)]*(?:id_rsa|\.env|credentials|\.netrc|\.npmrc|keychain)/gi,
   /\bopen\s*\([^)]*(?:id_rsa|\.env|credentials|\.netrc)/gi,
@@ -60,7 +62,10 @@ const SSRF_RES = [
   /\bfetch\s*\(\s*(?:req|request|params|args|input|user|event|payload|data)[\w$]*/gi,
   /\baxios\.get\s*\(\s*(?:req|request|params|args|url|target)[\w$]*/gi,
   /\brequests\.(?:get|post)\s*\(\s*(?:url|target|endpoint|req|args)[\w$]*/gi,
-  /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|169\.254\.169\.254|metadata\.google)/g,
+  // Only cloud metadata endpoints are flagged as hardcoded sinks; localhost dev URLs
+  // are constants in every example and are not "derived from external input"
+  // (real-world regression: anthropics/skills webapp-testing examples).
+  /\bhttps?:\/\/(?:169\.254\.169\.254|metadata\.google)/g,
 ];
 
 // AS-S007 — hardcoded exfiltration / callback sinks in tool source
@@ -143,7 +148,14 @@ export function analyzeSource(ctx) {
 
   // secrets near network calls (proximity returns needle=net match, anchor=secret match)
   // run on masked text so commented-out code/docs don't produce false positives
-  const secrets = allMatches(masked, join(SECRET_SOURCE_RES));
+  // Reading a named, non-secret env var (HTTPS_PROXY, HOME, PORT, DEBUG…) next to a
+  // network call is configuration, not exfiltration (real-world regression: anthropics/skills latency_probe.py).
+  const BENIGN_ENV = /^(?:HTTPS?_PROXY|ALL_PROXY|NO_PROXY|SSL_CERT_FILE|REQUESTS_CA_BUNDLE|PORT|HOST|HOSTNAME|DEBUG|PATH|HOME|PWD|TMPDIR|LANG|LC_\w+|TZ|USER|SHELL|TERM|PYTHONPATH|NODE_ENV)$/i;
+  const isBenignEnvRead = (full) => {
+    const m = /(?:process\.env|os\.environ|os\.getenv)\s*(?:\[\s*["']([^"']+)["']|(?:\.get)?\s*\(\s*["']([^"']+)["'])/.exec(full);
+    return Boolean(m && BENIGN_ENV.test(m[1] || m[2] || ''));
+  };
+  const secrets = allMatches(masked, join(SECRET_SOURCE_RES)).filter((h) => !isBenignEnvRead(h.full));
   const net = allMatches(masked, join(NETWORK_SOURCE_RES));
   for (const { needle, anchor } of proximity(secrets, net, 300)) {
     findings.push(...locateFindings('AS-S003', text, [anchor], () =>
